@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Word Cloud Generator</title>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/d3@7"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            box-sizing: border-box;
+        }
+
+        .parent {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: start;
+            row-gap: 50px;
+            padding: 20px;
+        }
+
+        .child1 {
+            border: 1px solid rgb(255, 255, 255);
+        }
+
+        .child2 {
+            background-color: rgb(228, 228, 228);
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        function App() {
+            const [wordFrequency, setWordFrequency] = useState([]);
+            const [forceAnimate, setForceAnimate] = useState(false);
+            const [lastText, setLastText] = useState("");
+            const svgRef = useRef();
+
+            const getWordFrequency = (text) => {
+                const stopWords = new Set(["the", "and", "a", "an", "in", "on", "at", "for", "with", "about", "as", "by", "to", "of", "from", "that", "which", "who", "whom", "this", "these", "those", "it", "its", "they", "their", "them", "we", "our", "ours", "you", "your", "yours", "he", "him", "his", "she", "her", "hers", "it", "its", "we", "us", "our", "ours", "they", "them", "theirs", "I", "me", "my", "myself", "you", "your", "yourself", "yourselves", "was", "were", "is", "am", "are", "be", "been", "being", "have", "has", "had", "having", "do", "does", "did", "doing", "a", "an", "the", "as", "if", "each", "how", "which", "who", "whom", "what", "this", "these", "those", "that", "with", "without", "through", "over", "under", "above", "below", "between", "among", "during", "before", "after", "until", "while", "of", "for", "on", "off", "out", "in", "into", "by", "about", "against", "with", "amongst", "throughout", "despite", "towards", "upon", "isn't", "aren't", "wasn't", "weren't", "haven't", "hasn't", "hadn't", "doesn't", "didn't", "don't", "doesn't", "didn't", "won't", "wouldn't", "can't", "couldn't", "shouldn't", "mustn't", "needn't", "daren't", "hasn't", "haven't", "hadn't"]);
+                const words = text.toLowerCase().replace(/[.,/#!$%^&*;:{}=_`~()]/g, "").replace(/\s{2,}/g, " ").split(" ");
+                const filteredWords = words.filter(word => !stopWords.has(word));
+                return Object.entries(filteredWords.reduce((freq, word) => {
+                    freq[word] = (freq[word] || 0) + 1;
+                    return freq;
+                }, {}));
+            };
+
+            const renderChart = () => {
+                const top5 = [...wordFrequency]
+                    .sort((a,b) => b[1] - a[1])
+                    .slice(0, 5);
+                
+                if (top5.length === 0) return;
+                
+                const svg = d3.select(svgRef.current);
+                const width = 1000;
+                const height = 400;
+                
+                svg.attr("width", width).attr("height", height);
+                
+                const maxFreq = d3.max(top5, d => d[1]);
+                const minFreq = d3.min(top5, d => d[1]);
+                
+                const fontSizeScale = d3.scaleLinear()
+                    .domain([minFreq, maxFreq])
+                    .range([20, 80]);
+                
+                const sizes = top5.map(d => fontSizeScale(d[1]));
+                
+                const padding = 150;
+                const totalWidth = width - (2 * padding);
+                const spacing = totalWidth / (top5.length - 1);
+                
+                const xPositions = top5.map((d, i) => padding + (i * spacing));
+                const yPosition = height / 2;
+                
+                const texts = svg.selectAll("text.word")
+                    .data(top5, d => d[0])
+                    .join(
+                        enter => enter
+                            .append("text")
+                            .attr("class", "word")
+                            .attr("text-anchor", "middle")
+                            .attr("dominant-baseline", "middle")
+                            .style("fill", "black")
+                            .style("font-family", "Arial, sans-serif")
+                            .style("font-weight", "bold")
+                            .text(d => d[0])
+                            .attr("x", (d, i) => xPositions[i])
+                            .attr("y", yPosition)
+                            .attr("font-size", 0)
+                            .attr("opacity", 0)
+                            .call(enter => enter.transition().duration(2000)
+                                .attr("opacity", 1)
+                                .attr("font-size", (d, i) => sizes[i])),
+                        
+                        update => update
+                            .call(update => update.transition().duration(2000)
+                                .attr("x", (d, i) => xPositions[i])
+                                .attr("y", yPosition)
+                                .attr("font-size", (d, i) => sizes[i])),
+                        
+                        exit => exit
+                            .call(exit => exit.transition().duration(1000)
+                                .attr("font-size", 0)
+                                .attr("opacity", 0)
+                                .remove())
+                    );
+                
+                if (forceAnimate) {
+                    texts.interrupt()
+                        .attr("opacity", 0)
+                        .attr("font-size", 0)
+                        .transition().duration(2000)
+                            .attr("opacity", 1)
+                            .attr("font-size", (d, i) => sizes[i]);
+                    
+                    setForceAnimate(false);
+                }
+            };
+
+            useEffect(() => {
+                renderChart();
+            }, [wordFrequency, forceAnimate]);
+
+            const handleGenerate = () => {
+                const inputData = document.getElementById("input_field").value;
+                const isSameText = inputData === lastText;
+                setWordFrequency(getWordFrequency(inputData));
+                setForceAnimate(isSameText);
+                setLastText(inputData);
+            };
+
+            return (
+                <div className="parent">
+                    <div className="child1" style={{width: 1000}}>
+                        <textarea 
+                            type="text" 
+                            id="input_field" 
+                            style={{ height: 150, width: 1000 }}
+                            placeholder="Enter your text here..."
+                        />
+                        <button 
+                            type="submit" 
+                            style={{ marginTop: 10, height: 40, width: 1000 }} 
+                            onClick={handleGenerate}
+                        >
+                            Generate WordCloud
+                        </button>
+                    </div>
+                    <div className="child2">
+                        <svg ref={svgRef} className="svg_parent"></svg>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
